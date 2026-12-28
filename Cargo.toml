@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["plugin"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+jarvis-plugin-sdk = { git = "https://github.com/newfpv/YaJarvis", rev = "aa28884cc8b881dc90ef477343f80b05fdbe0666", features = ["process"] }
+# Чистый Rust-стек Tailscale в userspace (netstack, без TUN/root). Без portmapper: меньше кода и памяти.
+geiserx_tailscale = { version = "=0.70.0", default-features = false, features = ["tsnet"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+
+# Колонка: мало флешки и памяти (ZIP <= 24 МБ, распакованный пакет <= 48 МБ). Собираем компактно.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true
+debug = false
+incremental = false
+panic = "abort"

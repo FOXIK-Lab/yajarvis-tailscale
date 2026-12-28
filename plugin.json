@@ -1,0 +1,87 @@
+{
+  "id": "tailscale",
+  "name": "Tailscale",
+  "version": "0.1.0",
+  "description": "Узел Tailscale в userspace: открывает панель Jarvis по защищённому адресу в вашем tailnet без root, TUN и изменения маршрутов.",
+  "kind": "rust",
+  "main": "plugin",
+  "api": 1,
+  "category": "system",
+  "icon": "cloud",
+  "provides": [
+    "commands",
+    "tools"
+  ],
+  "permissions": [
+    "commands",
+    "tools"
+  ],
+  "min_core": "0.11.0",
+  "settings": [
+    {
+      "key": "auth_key",
+      "label": "Ключ авторизации Tailscale",
+      "type": "password",
+      "default": "",
+      "hint": "Ключ из консоли Tailscale: Settings → Keys → Generate auth key (tskey-auth-…). Плагин заводит в вашем tailnet отдельный узел. После первого входа ключ можно не менять: личность узла хранится в данных плагина."
+    },
+    {
+      "key": "hostname",
+      "label": "Имя узла в tailnet",
+      "type": "text",
+      "default": "",
+      "hint": "Имя колонки в tailnet (латиница, цифры, дефис). Пусто — yajarvis-<ID>."
+    },
+    {
+      "key": "listen_port",
+      "label": "Порт в tailnet",
+      "type": "number",
+      "default": 8080,
+      "min": 1,
+      "max": 65535,
+      "hint": "Порт, который плагин откроет на tailnet-адресе колонки. Это отдельный порт внутри tailnet, он не конфликтует с портами панели в локальной сети."
+    },
+    {
+      "key": "target",
+      "label": "Адрес панели Jarvis",
+      "type": "text",
+      "default": "127.0.0.1:8080",
+      "hint": "Куда проксировать запросы из tailnet. Если панель Jarvis слушает 8088 — укажите 127.0.0.1:8088."
+    },
+    {
+      "key": "buffer_kib",
+      "label": "TCP-буфер на соединение, КиБ",
+      "type": "number",
+      "default": 32,
+      "min": 8,
+      "max": 512,
+      "hint": "Размер буфера userspace-стека на соединение в каждом направлении. Меньше — экономнее по памяти, больше — быстрее на большом пинге."
+    },
+    {
+      "key": "max_conns",
+      "label": "Максимум одновременных соединений",
+      "type": "number",
+      "default": 16,
+      "min": 1,
+      "max": 64,
+      "hint": "Ограничение одновременных подключений через tailnet. Лишние соединения получают HTTP 503."
+    },
+    {
+      "key": "enabled",
+      "label": "Включён",
+      "type": "bool",
+      "default": true,
+      "hint": "Выключите, чтобы остановить узел Tailscale, не удаляя плагин."
+    }
+  ],
+  "actions": [
+    {
+      "id": "status",
+      "label": "Показать статус"
+    },
+    {
+      "id": "restart",
+      "label": "Перезапустить подключение"
+    }
+  ]
+}
