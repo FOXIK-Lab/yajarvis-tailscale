@@ -18,7 +18,7 @@ use tokio::sync::{Semaphore, watch};
 const DEFAULT_HOSTNAME_PREFIX: &str = "yajarvis";
 const DEFAULT_TARGET: &str = "127.0.0.1:8080";
 const DEFAULT_LISTEN_PORT: u16 = 8080;
-const DEFAULT_SSH_PORT: u16 = 22;
+const DEFAULT_SSH_PORT: u16 = 2222;
 /// Локальный Dropbear, который YaJarvis держит на колонке (порт 2222).
 const SSH_TARGET: &str = "127.0.0.1:2222";
 const DEFAULT_BUFFER_KIB: usize = 32;
@@ -1027,7 +1027,7 @@ mod tests {
         assert_eq!(settings.listen_port, 8080);
         assert_eq!(settings.target, "127.0.0.1:8080");
         assert!(!settings.ssh_enabled, "SSH по умолчанию выключен");
-        assert_eq!(settings.ssh_port, 22);
+        assert_eq!(settings.ssh_port, 2222);
         assert_eq!(settings.buffer_kib, 32);
         assert_eq!(settings.max_conns, 16);
     }
@@ -1037,16 +1037,16 @@ mod tests {
         let previous = Settings::default();
         let enabled = parse_settings(&map(json!({"ssh_enabled": true})), &previous);
         assert!(enabled.ssh_enabled);
-        assert_eq!(enabled.ssh_port, 22);
+        assert_eq!(enabled.ssh_port, 2222);
         assert!(!same_session_fields(&previous, &enabled));
-        let custom = parse_settings(&map(json!({"ssh_enabled": true, "ssh_port": 2222})), &previous);
-        assert_eq!(custom.ssh_port, 2222);
+        let custom = parse_settings(&map(json!({"ssh_enabled": true, "ssh_port": 2200})), &previous);
+        assert_eq!(custom.ssh_port, 2200);
         assert!(!same_session_fields(&enabled, &custom));
         let bad = parse_settings(&map(json!({"ssh_port": 70000})), &custom);
         assert_eq!(bad.ssh_port, DEFAULT_SSH_PORT);
         let missing = parse_settings(&map(json!({})), &custom);
         assert!(missing.ssh_enabled);
-        assert_eq!(missing.ssh_port, 2222);
+        assert_eq!(missing.ssh_port, 2200);
     }
 
     #[test]
@@ -1054,12 +1054,12 @@ mod tests {
         let disabled = parse_settings(&map(json!({"listen_port": 22})), &Settings::default());
         assert!(validate_ports(&disabled).is_ok());
         let enabled = parse_settings(
-            &map(json!({"listen_port": 22, "ssh_enabled": true})),
+            &map(json!({"listen_port": 2222, "ssh_enabled": true})),
             &Settings::default(),
         );
         assert!(validate_ports(&enabled).is_err());
         let ok = parse_settings(
-            &map(json!({"listen_port": 8080, "ssh_enabled": true, "ssh_port": 2222})),
+            &map(json!({"listen_port": 8080, "ssh_enabled": true})),
             &Settings::default(),
         );
         assert!(validate_ports(&ok).is_ok());
@@ -1078,7 +1078,7 @@ mod tests {
         assert!(text.contains("SSH (Dropbear): ssh root@100.64.0.1."));
         let custom = Phase::Running { ip, port: 8080, ssh_port: Some(2222) };
         let text = render(&custom, &settings);
-        assert!(text.contains("ssh -p 2222 root@100.64.0.1"));
+        assert!(text.contains("SSH (Dropbear): ssh -p 2222 root@100.64.0.1."));
         assert_eq!(ssh_command(ip, 22), "ssh root@100.64.0.1");
         assert_eq!(ssh_command(ip, 2222), "ssh -p 2222 root@100.64.0.1");
     }

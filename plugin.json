@@ -1,7 +1,7 @@
 {
   "id": "tailscale",
   "name": "Tailscale",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Позволяет подключаться к колонке из любой точки мира. Tailscale на rust для yajarvis.",
   "kind": "rust",
   "main": "plugin",
@@ -59,10 +59,10 @@
       "key": "ssh_port",
       "label": "SSH-порт в tailnet",
       "type": "number",
-      "default": 22,
+      "default": 2222,
       "min": 1,
       "max": 65535,
-      "hint": "Порт на tailnet-адресе колонки. Не должен совпадать с портом панели. Подключение: ssh root@100.x.y.z (или с -p, если порт изменён)."
+      "hint": "Порт на tailnet-адресе колонки (по умолчанию 2222 — как у Dropbear). Не должен совпадать с портом панели. Подключение: ssh -p 2222 root@100.x.y.z (или с другим -p, если порт изменён)."
     },
     {
       "key": "buffer_kib",

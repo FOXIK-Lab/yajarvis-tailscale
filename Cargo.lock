@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "geiserx_tailscale",
  "jarvis-plugin-sdk",
