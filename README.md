@@ -34,20 +34,25 @@
 
 Ядро YaJarvis запускает Rust-плагин, только если архитектура в `plugin.json` совпадает
 с архитектурой самого ядра: `jarvisd-arm64` запускает только `jarvis-plugin-arm64.zip`,
-а `jarvisd-armv7` — только `jarvis-plugin-armv7.zip`. Разрядность userspace при этом не
-главное: у Мини 2, Лайт и Миди штатный userspace 32-битный (armhf), но установщик
-YaJarvis ставит 64-битное ядро `jarvisd-arm64`, поэтому плагин нужен `arm64`.
+а `jarvisd-armv7` — только `jarvis-plugin-armv7.zip`. У части Linux-колонок userspace
+32-битный (armhf), но ядро YaJarvis может быть 64-битным, поэтому ориентируйтесь на
+пакет из таблицы и на ядро, установленное на колонке.
 
-| Колонка | Штатное ядро YaJarvis | Пакет плагина |
-| --- | --- | --- |
-| Яндекс Станция Мини (1-го поколения) | `jarvisd-armv7` | `jarvis-plugin-armv7.zip` |
-| Яндекс Станция Мини 2 | `jarvisd-arm64` | `jarvis-plugin-arm64.zip` |
-| Яндекс Станция Лайт | `jarvisd-arm64` | `jarvis-plugin-arm64.zip` |
-| Яндекс Станция Миди | `jarvisd-arm64` | `jarvis-plugin-arm64.zip` |
-| Яндекс Станция 2 | зависит от ревизии прошивки: `jarvisd-arm64` или `jarvisd-armv7` | по установленному ядру |
+| Колонка | Архитектура | Пакет плагина | Примечание |
+| --- | --- | --- | --- |
+| Яндекс Станция (1-го поколения) | `arm64` (arm64-v8a) | — | Android 6; YaJarvis временно не поддерживает |
+| Яндекс Станция Мини (1-го поколения) | `armv7` (armhf) | `jarvis-plugin-armv7.zip` | Ядро YaJarvis — `jarvisd-armv7` |
+| Яндекс Станция Мини 2 | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | Установщик YaJarvis ставит `jarvisd-arm64` |
+| Яндекс Станция Лайт | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | Установщик YaJarvis ставит `jarvisd-arm64` |
+| Яндекс Станция 2 | `arm64` или `armv7` (зависит от ревизии прошивки) | по установленному ядру: `jarvis-plugin-arm64.zip` или `jarvis-plugin-armv7.zip` | Проверьте ядро YaJarvis в панели |
+| Яндекс Станция Миди | userspace `arm64` / `armv7` (Buildroot), ядро `arm64` | `jarvis-plugin-arm64.zip` | Ядро YaJarvis — `jarvisd-arm64` |
+| Яндекс Станция Макс / Дуо Макс | `arm64` (arm64-v8a) | — | Android / YaOS X; YaJarvis временно не поддерживает |
 
-Если на колонку вручную поставлено ядро другой архитектуры, выбирайте пакет по нему:
-`jarvisd-arm64` → `jarvis-plugin-arm64.zip`, `jarvisd-armv7` → `jarvis-plugin-armv7.zip`.
+Android-модели в таблице указаны для полноты: YaJarvis их временно не поддерживает,
+поэтому пакета плагина для них нет.
+
+Если на Linux-колонку вручную поставлено ядро другой архитектуры, выбирайте пакет по
+нему: `jarvisd-arm64` → `jarvis-plugin-arm64.zip`, `jarvisd-armv7` → `jarvis-plugin-armv7.zip`.
 Имя ядра видно в панели Jarvis: **Настройки → Обновления → Файлом…** — подсказка на
 кнопке покажет `arm64` или `armv7`. Ориентироваться только на `uname -m` не стоит:
 у Мини 1 он может показать `aarch64`, хотя нужен `jarvisd-armv7` и, соответственно,
