@@ -1,7 +1,7 @@
 {
   "id": "tailscale",
   "name": "Tailscale",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Позволяет подключаться к колонке из любой точки мира. Tailscale на rust для yajarvis.",
   "kind": "rust",
   "main": "plugin",
@@ -47,6 +47,22 @@
       "type": "text",
       "default": "127.0.0.1:8080",
       "hint": "Куда проксировать запросы из tailnet. Если панель Jarvis слушает 8088 — укажите 127.0.0.1:8088."
+    },
+    {
+      "key": "ssh_enabled",
+      "label": "Открыть SSH (Dropbear) в tailnet",
+      "type": "bool",
+      "default": false,
+      "hint": "Нужен установленный Dropbear на колонке. Инструкция: https://hackalice.me/start/ssh/#dropbear. Плагин открывает SSH-порт в tailnet и пересылает его на локальный Dropbear (127.0.0.1:2222); пароль и ключи остаются прежними."
+    },
+    {
+      "key": "ssh_port",
+      "label": "SSH-порт в tailnet",
+      "type": "number",
+      "default": 22,
+      "min": 1,
+      "max": 65535,
+      "hint": "Порт на tailnet-адресе колонки. Не должен совпадать с портом панели. Подключение: ssh root@100.x.y.z (или с -p, если порт изменён)."
     },
     {
       "key": "buffer_kib",

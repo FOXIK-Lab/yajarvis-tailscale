@@ -18,6 +18,9 @@ use tokio::sync::{Semaphore, watch};
 const DEFAULT_HOSTNAME_PREFIX: &str = "yajarvis";
 const DEFAULT_TARGET: &str = "127.0.0.1:8080";
 const DEFAULT_LISTEN_PORT: u16 = 8080;
+const DEFAULT_SSH_PORT: u16 = 22;
+/// Локальный Dropbear, который YaJarvis держит на колонке (порт 2222).
+const SSH_TARGET: &str = "127.0.0.1:2222";
 const DEFAULT_BUFFER_KIB: usize = 32;
 const MIN_BUFFER_KIB: usize = 8;
 const MAX_BUFFER_KIB: usize = 512;
@@ -39,6 +42,10 @@ struct Settings {
     hostname: String,
     listen_port: u16,
     target: String,
+    /// Открывать ли второй порт в tailnet для локального Dropbear. По умолчанию выключено.
+    ssh_enabled: bool,
+    /// Порт на tailnet-адресе узла, который проксируется на [`SSH_TARGET`].
+    ssh_port: u16,
     buffer_kib: usize,
     max_conns: usize,
 }
@@ -51,6 +58,8 @@ impl Default for Settings {
             hostname: String::new(),
             listen_port: DEFAULT_LISTEN_PORT,
             target: DEFAULT_TARGET.to_owned(),
+            ssh_enabled: false,
+            ssh_port: DEFAULT_SSH_PORT,
             buffer_kib: DEFAULT_BUFFER_KIB,
             max_conns: DEFAULT_MAX_CONNS,
         }
@@ -67,6 +76,8 @@ impl std::fmt::Debug for Settings {
             .field("hostname", &self.hostname)
             .field("listen_port", &self.listen_port)
             .field("target", &self.target)
+            .field("ssh_enabled", &self.ssh_enabled)
+            .field("ssh_port", &self.ssh_port)
             .field("buffer_kib", &self.buffer_kib)
             .field("max_conns", &self.max_conns)
             .finish()
@@ -119,6 +130,15 @@ fn parse_settings(map: &Map<String, Value>, previous: &Settings) -> Settings {
         }
         None => previous.target.clone(),
     };
+    let ssh_enabled = map
+        .get("ssh_enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(previous.ssh_enabled);
+    let ssh_port = match number_setting(map, "ssh_port") {
+        Some(port) if (1..=65535).contains(&port) => port as u16,
+        Some(_) => DEFAULT_SSH_PORT,
+        None => previous.ssh_port,
+    };
     let buffer_kib = match number_setting(map, "buffer_kib") {
         Some(value) => value.clamp(MIN_BUFFER_KIB as u64, MAX_BUFFER_KIB as u64) as usize,
         None => previous.buffer_kib,
@@ -133,6 +153,8 @@ fn parse_settings(map: &Map<String, Value>, previous: &Settings) -> Settings {
         hostname,
         listen_port,
         target,
+        ssh_enabled,
+        ssh_port,
         buffer_kib,
         max_conns,
     }
@@ -202,15 +224,34 @@ fn validate_target(target: &str) -> Result<(), String> {
     }
 }
 
+fn validate_ports(settings: &Settings) -> Result<(), String> {
+    if settings.ssh_enabled && settings.ssh_port == settings.listen_port {
+        return Err(format!(
+            "SSH-порт {} совпадает с портом панели {}: укажите разные порты в настройках плагина.",
+            settings.ssh_port, settings.listen_port
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 enum Phase {
     Disabled,
     Starting,
-    Running { ip: Ipv4Addr, port: u16 },
+    Running { ip: Ipv4Addr, port: u16, ssh_port: Option<u16> },
     NeedsLogin,
     NeedsApproval,
     Expired,
     Error(String),
+}
+
+/// Команда подключения к Dropbear через tailnet.
+fn ssh_command(ip: Ipv4Addr, port: u16) -> String {
+    if port == 22 {
+        format!("ssh root@{ip}")
+    } else {
+        format!("ssh -p {port} root@{ip}")
+    }
 }
 
 fn render(phase: &Phase, settings: &Settings) -> String {
@@ -227,10 +268,16 @@ fn render(phase: &Phase, settings: &Settings) -> String {
             "Ключ узла Tailscale истёк: укажите новый ключ авторизации (auth_key) в настройках плагина.".to_owned()
         }
         Phase::Error(message) => format!("Tailscale не работает: {message}"),
-        Phase::Running { ip, port } => format!(
-            "Tailscale работает. Адрес в tailnet: {ip}, порт {port}. Панель Jarvis: http://{ip}:{port}/ → {}.",
-            settings.target
-        ),
+        Phase::Running { ip, port, ssh_port } => {
+            let mut text = format!(
+                "Tailscale работает. Адрес в tailnet: {ip}, порт {port}. Панель Jarvis: http://{ip}:{port}/ → {}.",
+                settings.target
+            );
+            if let Some(ssh_port) = ssh_port {
+                text.push_str(&format!(" SSH (Dropbear): {}.", ssh_command(*ip, *ssh_port)));
+            }
+            text
+        }
     }
 }
 
@@ -315,9 +362,15 @@ impl Inner {
 
     fn address_text(&self) -> String {
         match self.phase() {
-            Phase::Running { ip, port } => format!(
-                "Адрес этого устройства в Tailscale: {ip}, порт {port}. Панель: http://{ip}:{port}/."
-            ),
+            Phase::Running { ip, port, ssh_port } => {
+                let mut text = format!(
+                    "Адрес этого устройства в Tailscale: {ip}, порт {port}. Панель: http://{ip}:{port}/."
+                );
+                if let Some(ssh_port) = ssh_port {
+                    text.push_str(&format!(" SSH (Dropbear): {}.", ssh_command(ip, ssh_port)));
+                }
+                text
+            }
             _ => self.status_text(),
         }
     }
@@ -360,7 +413,9 @@ async fn supervisor(inner: Arc<Inner>, mut wake: watch::Receiver<u64>) {
             backoff = Duration::from_secs(1);
             continue;
         }
-        if let Err(message) = validate_target(&settings.target) {
+        if let Err(message) =
+            validate_target(&settings.target).and_then(|()| validate_ports(&settings))
+        {
             inner.set_phase(Phase::Error(message));
             if wake.changed().await.is_err() {
                 return;
@@ -522,9 +577,34 @@ async fn serve_device(
             }
         },
     };
+    let ssh_listener = if settings.ssh_enabled {
+        let ssh_addr = SocketAddr::from((ip, settings.ssh_port));
+        let result = tokio::select! {
+            biased;
+            _ = wake.changed() => return Outcome::Restart,
+            result = device.tcp_listen(ssh_addr) => result,
+        };
+        match result {
+            Ok(listener) => {
+                eprintln!("tailscale: слушаю {ssh_addr} -> {SSH_TARGET} (Dropbear)");
+                Some(listener)
+            }
+            Err(error) => {
+                eprintln!(
+                    "tailscale: не удалось открыть SSH-порт {} в tailnet: {error}",
+                    settings.ssh_port
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let ssh_port = ssh_listener.as_ref().map(|_| settings.ssh_port);
     inner.set_phase(Phase::Running {
         ip,
         port: settings.listen_port,
+        ssh_port,
     });
     eprintln!("tailscale: слушаю {listen_addr} -> {}", settings.target);
 
@@ -578,7 +658,11 @@ async fn serve_device(
                                 if current != ip {
                                     return Outcome::Restart;
                                 }
-                                inner.set_phase(Phase::Running { ip, port: settings.listen_port });
+                                inner.set_phase(Phase::Running {
+                                    ip,
+                                    port: settings.listen_port,
+                                    ssh_port,
+                                });
                                 break;
                             }
                         }
@@ -596,7 +680,7 @@ async fn serve_device(
                     let target = inner.settings().target;
                     tokio::spawn(async move {
                         let _permit = permit;
-                        proxy(stream, &target).await;
+                        proxy(stream, &target, Some(CONNECTION_IDLE_TIMEOUT), "панели").await;
                     });
                 }
                 Err(error) => {
@@ -605,11 +689,40 @@ async fn serve_device(
                     ));
                 }
             },
+            accepted = accept_ssh(ssh_listener.as_ref()) => match accepted {
+                Some(Ok(stream)) => {
+                    let Ok(permit) = permits.clone().try_acquire_owned() else {
+                        reject(stream);
+                        continue;
+                    };
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        // У SSH нет http-таймаута простоя: сессия может молчать сколько угодно.
+                        proxy(stream, SSH_TARGET, None, "Dropbear").await;
+                    });
+                }
+                Some(Err(message)) => return Outcome::Failed(message),
+                None => {}
+            },
         }
     }
 }
 
-/// Отклоняет соединение сверх лимита коротким HTTP 503 (панель Jarvis — HTTP-сервер).
+/// Ждёт SSH-соединение в tailnet; если SSH выключен или порт не открылся — ветка select
+/// никогда не срабатывает.
+async fn accept_ssh(
+    listener: Option<&netstack::TcpListener>,
+) -> Option<Result<netstack::TcpStream, String>> {
+    match listener {
+        Some(listener) => Some(listener.accept().await.map_err(|error| {
+            format!("ошибка приёма SSH-соединения в tailnet: {error}")
+        })),
+        None => std::future::pending().await,
+    }
+}
+
+/// Отклоняет соединение сверх лимита коротким HTTP 503 (панель Jarvis — HTTP-сервер;
+/// SSH-клиент в этом случае просто видит неверный баннер).
 fn reject(mut stream: netstack::TcpStream) {
     eprintln!(
         "tailscale: лимит соединений исчерпан, отклоняю {}",
@@ -622,56 +735,67 @@ fn reject(mut stream: netstack::TcpStream) {
     });
 }
 
-/// Проксирует одно соединение из tailnet на локальный адрес панели.
-async fn proxy(conn: netstack::TcpStream, target: &str) {
+/// Проксирует одно соединение из tailnet на локальный адрес (`target`: панель или Dropbear).
+/// `idle` — таймаут простоя; `None` для SSH, чтобы молчащая сессия не обрывалась.
+async fn proxy(conn: netstack::TcpStream, target: &str, idle: Option<Duration>, label: &str) {
     let remote = conn.remote_addr();
     let upstream =
         match tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect(target)).await {
             Ok(Ok(stream)) => stream,
             Ok(Err(error)) => {
                 eprintln!(
-                    "tailscale: не удалось подключиться к панели {target} для {remote}: {error}"
+                    "tailscale: не удалось подключиться к {label} {target} для {remote}: {error}"
                 );
                 return;
             }
             Err(_) => {
-                eprintln!("tailscale: таймаут подключения к панели {target} для {remote}");
+                eprintln!("tailscale: таймаут подключения к {label} {target} для {remote}");
                 return;
             }
         };
     let _ = upstream.set_nodelay(true);
 
     let (client_read, client_write) = tokio::io::split(conn);
-    let (panel_read, panel_write) = upstream.into_split();
+    let (target_read, target_write) = upstream.into_split();
     let (stop_tx, stop_rx) = watch::channel(false);
-    let to_panel = pump(
+    let to_target = pump(
         client_read,
-        panel_write,
+        target_write,
         stop_rx.clone(),
         stop_tx.clone(),
-        CONNECTION_IDLE_TIMEOUT,
+        idle,
     );
-    let to_client = pump(
-        panel_read,
-        client_write,
-        stop_rx,
-        stop_tx,
-        CONNECTION_IDLE_TIMEOUT,
-    );
-    let (up, down) = tokio::join!(to_panel, to_client);
+    let to_client = pump(target_read, client_write, stop_rx, stop_tx, idle);
+    let (up, down) = tokio::join!(to_target, to_client);
     if let Err(error) = up.and(down) {
         eprintln!("tailscale: соединение {remote} прервано: {error}");
     }
 }
 
+/// Читает один кусок; `Ok(None)` — сработал таймаут простоя. При `idle = None` ждёт без таймаута.
+async fn read_chunk<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    buf: &mut [u8],
+    idle: Option<Duration>,
+) -> std::io::Result<Option<usize>> {
+    match idle {
+        Some(idle) => match tokio::time::timeout(idle, reader.read(buf)).await {
+            Ok(result) => result.map(Some),
+            Err(_) => Ok(None),
+        },
+        None => reader.read(buf).await.map(Some),
+    }
+}
+
 /// Копирует один поток в одном направлении. При простое дольше `idle` или ошибке будит парный
 /// поток через `stop`, чтобы idle-соединения браузера не держали слот навсегда.
+/// При `idle = None` (SSH) простоя не бывает — ждём данных, пока соединение живо.
 async fn pump<R, W>(
     mut reader: R,
     mut writer: W,
     mut stop: watch::Receiver<bool>,
     stop_tx: watch::Sender<bool>,
-    idle: Duration,
+    idle: Option<Duration>,
 ) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
@@ -690,23 +814,23 @@ where
                 let _ = writer.shutdown().await;
                 return Ok(());
             }
-            result = tokio::time::timeout(idle, reader.read(&mut buf)) => match result {
-                Ok(Ok(0)) => {
+            result = read_chunk(&mut reader, &mut buf, idle) => match result {
+                Ok(Some(0)) => {
                     // Полузакрытие: отправляем FIN другой стороне, чтение ответа продолжит парный поток.
                     let _ = writer.shutdown().await;
                     return Ok(());
                 }
-                Ok(Ok(n)) => {
+                Ok(Some(n)) => {
                     writer.write_all(&buf[..n]).await?;
                 }
-                Ok(Err(error)) => {
-                    let _ = stop_tx.send(true);
-                    return Err(error);
-                }
-                Err(_) => {
+                Ok(None) => {
                     let _ = stop_tx.send(true);
                     let _ = writer.shutdown().await;
                     return Ok(());
+                }
+                Err(error) => {
+                    let _ = stop_tx.send(true);
+                    return Err(error);
                 }
             }
         }
@@ -739,6 +863,8 @@ fn same_session_fields(a: &Settings, b: &Settings) -> bool {
         && a.auth_key == b.auth_key
         && a.hostname == b.hostname
         && a.listen_port == b.listen_port
+        && a.ssh_enabled == b.ssh_enabled
+        && a.ssh_port == b.ssh_port
         && a.buffer_kib == b.buffer_kib
         && a.max_conns == b.max_conns
 }
@@ -750,7 +876,7 @@ impl Plugin for TailscalePlugin {
             json!({
                 "type": "function",
                 "name": "tailscale_status",
-                "description": "Показывает состояние плагина Tailscale: подключён ли узел, его адрес в tailnet, порт и адрес панели Jarvis.",
+                "description": "Показывает состояние плагина Tailscale: подключён ли узел, его адрес в tailnet, порт панели Jarvis и SSH-порт Dropbear, если он включён.",
                 "parameters": {
                     "type": "object",
                     "properties": {}
@@ -900,8 +1026,61 @@ mod tests {
         assert!(settings.auth_key.is_empty());
         assert_eq!(settings.listen_port, 8080);
         assert_eq!(settings.target, "127.0.0.1:8080");
+        assert!(!settings.ssh_enabled, "SSH по умолчанию выключен");
+        assert_eq!(settings.ssh_port, 22);
         assert_eq!(settings.buffer_kib, 32);
         assert_eq!(settings.max_conns, 16);
+    }
+
+    #[test]
+    fn ssh_settings_are_parsed_and_trigger_restart() {
+        let previous = Settings::default();
+        let enabled = parse_settings(&map(json!({"ssh_enabled": true})), &previous);
+        assert!(enabled.ssh_enabled);
+        assert_eq!(enabled.ssh_port, 22);
+        assert!(!same_session_fields(&previous, &enabled));
+        let custom = parse_settings(&map(json!({"ssh_enabled": true, "ssh_port": 2222})), &previous);
+        assert_eq!(custom.ssh_port, 2222);
+        assert!(!same_session_fields(&enabled, &custom));
+        let bad = parse_settings(&map(json!({"ssh_port": 70000})), &custom);
+        assert_eq!(bad.ssh_port, DEFAULT_SSH_PORT);
+        let missing = parse_settings(&map(json!({})), &custom);
+        assert!(missing.ssh_enabled);
+        assert_eq!(missing.ssh_port, 2222);
+    }
+
+    #[test]
+    fn ssh_port_must_differ_from_panel_port_only_when_enabled() {
+        let disabled = parse_settings(&map(json!({"listen_port": 22})), &Settings::default());
+        assert!(validate_ports(&disabled).is_ok());
+        let enabled = parse_settings(
+            &map(json!({"listen_port": 22, "ssh_enabled": true})),
+            &Settings::default(),
+        );
+        assert!(validate_ports(&enabled).is_err());
+        let ok = parse_settings(
+            &map(json!({"listen_port": 8080, "ssh_enabled": true, "ssh_port": 2222})),
+            &Settings::default(),
+        );
+        assert!(validate_ports(&ok).is_ok());
+    }
+
+    #[test]
+    fn running_status_mentions_ssh_only_when_open() {
+        let settings = Settings::default();
+        let ip: Ipv4Addr = "100.64.0.1".parse().unwrap();
+        let without = Phase::Running { ip, port: 8080, ssh_port: None };
+        let text = render(&without, &settings);
+        assert!(text.contains("http://100.64.0.1:8080/"));
+        assert!(!text.contains("SSH"));
+        let with = Phase::Running { ip, port: 8080, ssh_port: Some(22) };
+        let text = render(&with, &settings);
+        assert!(text.contains("SSH (Dropbear): ssh root@100.64.0.1."));
+        let custom = Phase::Running { ip, port: 8080, ssh_port: Some(2222) };
+        let text = render(&custom, &settings);
+        assert!(text.contains("ssh -p 2222 root@100.64.0.1"));
+        assert_eq!(ssh_command(ip, 22), "ssh root@100.64.0.1");
+        assert_eq!(ssh_command(ip, 2222), "ssh -p 2222 root@100.64.0.1");
     }
 
     #[test]
