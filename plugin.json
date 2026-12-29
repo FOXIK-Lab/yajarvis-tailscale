@@ -1,8 +1,8 @@
 {
   "id": "tailscale",
   "name": "Tailscale",
-  "version": "0.1.0",
-  "description": "Узел Tailscale в userspace: открывает панель Jarvis по защищённому адресу в вашем tailnet без root, TUN и изменения маршрутов.",
+  "version": "0.1.1",
+  "description": "Позволяет подключаться к колонке из любой точки мира. Tailscale на rust для yajarvis.",
   "kind": "rust",
   "main": "plugin",
   "api": 1,
