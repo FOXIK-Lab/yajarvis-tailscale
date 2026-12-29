@@ -41,11 +41,11 @@
 | Колонка | Архитектура | Пакет плагина | Примечание |
 | --- | --- | --- | --- |
 | Яндекс Станция (1-го поколения) | `arm64` (arm64-v8a) | — | Android 6; YaJarvis временно не поддерживает |
-| Яндекс Станция Мини (1-го поколения) | `armv7` (armhf) | `jarvis-plugin-armv7.zip` | Ядро YaJarvis — `jarvisd-armv7` |
-| Яндекс Станция Мини 2 | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | Установщик YaJarvis ставит `jarvisd-arm64` |
-| Яндекс Станция Лайт | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | Установщик YaJarvis ставит `jarvisd-arm64` |
-| Яндекс Станция 2 | `arm64` или `armv7` (зависит от ревизии прошивки) | по установленному ядру: `jarvis-plugin-arm64.zip` или `jarvis-plugin-armv7.zip` | Проверьте ядро YaJarvis в панели |
-| Яндекс Станция Миди | userspace `arm64` / `armv7` (Buildroot), ядро `arm64` | `jarvis-plugin-arm64.zip` | Ядро YaJarvis — `jarvisd-arm64` |
+| Яндекс Станция Мини (1-го поколения) | `armv7` (armhf) | `jarvis-plugin-armv7.zip` | — |
+| Яндекс Станция Мини 2 | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | — |
+| Яндекс Станция Лайт | userspace `armv7` (armhf), ядро `arm64` | `jarvis-plugin-arm64.zip` | — |
+| Яндекс Станция 2 | `arm64` или `armv7` (зависит от ревизии прошивки) | по установленному ядру: `jarvis-plugin-arm64.zip` или `jarvis-plugin-armv7.zip` | Зависит от ревизии прошивки — проверьте ядро в панели |
+| Яндекс Станция Миди | userspace `arm64` / `armv7` (Buildroot), ядро `arm64` | `jarvis-plugin-arm64.zip` | — |
 | Яндекс Станция Макс / Дуо Макс | `arm64` (arm64-v8a) | — | Android / YaOS X; YaJarvis временно не поддерживает |
 
 Android-модели в таблице указаны для полноты: YaJarvis их временно не поддерживает,
